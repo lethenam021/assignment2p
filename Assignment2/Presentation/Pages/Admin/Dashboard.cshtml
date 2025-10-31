@@ -1,0 +1,145 @@
+﻿@page "/dashboard"
+@model Presentation.Pages.Admin.DashboardModel
+@{
+}@{
+    Layout = "~/Views/Shared/_navbar.cshtml";
+    ViewData["Title"] = "Quản lý tài khoản";
+}
+<style>
+    /* khung tổng: chiếm full viewport, chia 3 hàng: tiêu đề | chart | controls */
+    .dashboard {
+        min-height: 100vh;
+        display: grid;
+        grid-template-rows: auto 1fr auto;
+        gap: 12px;
+    }
+
+    /* khung chart cố định chiều cao – không còn kéo trang */
+    .chart-wrap {
+        height: 380px; /* bạn muốn cao hơn/thấp hơn chỉnh số này */
+        position: relative;
+    }
+        /* ép canvas lấp đầy khung */
+        .chart-wrap canvas {
+            width: 100% !important;
+            height: 100% !important;
+            display: block;
+        }
+
+    /* thanh nút dính đáy, có nền trắng để không chồng lên chart */
+    .controls {
+        position: sticky;
+        bottom: 0;
+        background: #fff;
+        padding: 10px 0;
+        border-top: 1px solid #eee;
+        z-index: 5;
+    }
+</style>
+
+<div class="container mt-5">
+    <div class="dashboard">
+        <h3 class="mb-0">📊 Realtime Dashboard</h3>
+        <div class="controls">
+            <button class="btn btn-outline-primary me-2" onclick="setChartType('bar')">Bar</button>
+            <button class="btn btn-outline-success me-2" onclick="setChartType('pie')">Pie</button>
+            <button class="btn btn-outline-warning" onclick="setChartType('line')">Line</button>
+        </div>
+        <div class="chart-wrap">
+            <canvas id="statsChart"></canvas>
+        </div>
+
+        
+    </div>
+</div>
+
+
+<!-- Chart.js (UMD – có biến global `Chart`) -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.1/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/7.0.5/signalr.min.js"></script>
+<!-- hidden token trong form/modal bất kỳ -->
+
+<script>
+    let chartType = "bar";
+    let chart;
+    let lastData = { articles: 0, accounts: 0, categories: 0, comments: 0 };
+
+    const ctx = document.getElementById("statsChart").getContext("2d");
+
+    // Hàm vẽ biểu đồ
+    function renderChart(data) {
+      if (chart) chart.destroy();
+      chart = new Chart(ctx, {
+        type: chartType,
+        data: {
+          labels: ["Articles", "Accounts", "Categories", "Comments"],
+          datasets: [{
+            label: "Totals",
+            data: [
+              data.articles ?? 0,
+              data.accounts ?? 0,
+              data.categories ?? 0,
+              data.comments ?? 0
+            ],
+            backgroundColor: ["#007bff", "#28a745", "#ffc107", "#dc3545"]
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          plugins: {
+            legend: { position: "top" },
+            title: { display: true, text: "System Summary" }
+          }
+        }
+      });
+    }
+
+    // Đổi loại chart
+    function setChartType(type) {
+      chartType = type;
+      renderChart(lastData);
+    }
+
+    // ====== Load dữ liệu từ server ======
+    async function refreshTotals() {
+      try {
+        const res = await fetch("?handler=DashboardSummary");
+        const data = await res.json();
+        lastData = data;
+        renderChart(data);
+      } catch (err) {
+        console.error("Lỗi tải dữ liệu dashboard:", err);
+      }
+    }
+
+    // Lần đầu load
+    refreshTotals();
+
+    // Tự động reload lại totals mỗi 10 giây
+    setInterval(refreshTotals, 1000);
+
+    // ===== SignalR =====
+    const hub = new signalR.HubConnectionBuilder()
+      .withUrl("/hubs/app")
+      .withAutomaticReconnect()
+      .build();
+
+    hub.on("notice", (msg) => {
+      showToast(msg, "primary");
+      refreshTotals(); // tự động reload khi có thông báo mới
+    });
+
+    hub.on("forceLogout", (reason) => {
+      showToast(reason || "You have been signed out.", "warning", 2500);
+      setTimeout(() => location.href = "/login", 1200);
+    });
+
+    hub.start().catch(() => showToast("Hub connect failed", "danger"));
+</script>
+
